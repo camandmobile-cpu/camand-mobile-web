@@ -140,6 +140,20 @@ const GALLERY_PHOTOS = [
 
 /* ===================== RENDER ===================== */
 function waLink(text){ return "https://wa.me/573122265799?text=" + encodeURIComponent(text); }
+// Navegadores internos de Instagram, Facebook, TikTok, etc. (de donde llega
+// la gente de la publicidad): ahí window.open a veces no hace nada o abre una
+// pestaña en blanco. En esos casos se navega en la misma ventana, que sí abre
+// WhatsApp. Se espera un instante para que salgan los eventos de GA4/Pixel.
+function esNavegadorInterno(){
+  return /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|musical_ly|Bytedance|TikTok|Line\//i.test(navigator.userAgent || '');
+}
+function abrirWhatsApp(url){
+  if(esNavegadorInterno()){ setTimeout(() => { location.href = url; }, 150); return; }
+  const w = window.open(url, '_blank', 'noopener');
+  // Con 'noopener' window.open devuelve null siempre; si de verdad se
+  // bloqueó, el usuario sigue en la tienda, así que no se hace nada más.
+  return w;
+}
 // Texto escrito por el cliente (p. ej. lo que busca) antes de insertarlo con
 // innerHTML: así un texto como <img onerror=…> se muestra, no se ejecuta.
 function escHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
@@ -416,6 +430,39 @@ try {
 function saveCart(){
   try { localStorage.setItem(CART_KEY, JSON.stringify(CART)); } catch(e){}
   renderCartUI();
+}
+
+// El carrito se guarda en el navegador con el precio del día en que se
+// agregó. Cuando llega el catálogo real (Hoja o copia data/catalogo.json),
+// se actualiza el precio de cada producto y se quitan los que ya no se
+// venden, para que el pedido por WhatsApp nunca llegue con precios viejos.
+// Los personalizados (estuches, skins, hidrogel) no están en la Hoja y se
+// dejan tal cual.
+function reconciliarCarrito(){
+  if(!CART.length) return;
+  const vivos = new Map();
+  flattenAllProducts().forEach(({ catLabel, marca, m }) => {
+    const id = productId(marca, m);
+    vivos.set(id.replace(/_\d+$/, ''), { id, n: m.n, p: Number(m.p) || 0, cat: catLabel });
+  });
+  if(vivos.size < 20) return; // catálogo incompleto: mejor no tocar nada
+  const cambios = [], quitados = [];
+  const nuevo = [];
+  CART.forEach(it => {
+    const sid = String(it.id);
+    if(/^(est_|skin_|hidrogel_)/.test(sid)){ nuevo.push(it); return; }
+    const v = vivos.get(sid.replace(/_\d+$/, ''));
+    if(!v){ quitados.push(it.n); return; }
+    if(v.p !== it.p) cambios.push(it.n);
+    const previo = nuevo.find(x => x.id === v.id);
+    if(previo){ previo.qty += it.qty; return; }
+    nuevo.push(Object.assign({}, it, { id: v.id, n: v.n, p: v.p }));
+  });
+  if(!cambios.length && !quitados.length && nuevo.length === CART.length) return;
+  CART = nuevo;
+  saveCart();
+  if(quitados.length) showToast('Actualizamos tu carrito: ' + (quitados.length === 1 ? 'un producto ya no está disponible' : quitados.length + ' productos ya no están disponibles'));
+  else if(cambios.length) showToast('Actualizamos los precios de tu carrito');
 }
 
 // Nota de entrega y código de descuento del carrito — se guardan igual que
@@ -773,9 +820,9 @@ function shareProduct(id, n, p){
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(url)
       .then(() => showToast('Enlace copiado — pégalo donde quieras compartirlo'))
-      .catch(() => window.open(waLink(text + ' ' + url), '_blank', 'noopener'));
+      .catch(() => abrirWhatsApp(waLink(text + ' ' + url)));
   } else {
-    window.open(waLink(text + ' ' + url), '_blank', 'noopener');
+    abrirWhatsApp(waLink(text + ' ' + url));
   }
 }
 
@@ -1228,7 +1275,9 @@ function checkoutWhatsApp(){
   const lineas = CART.map(it => `• ${it.n} — ${formatCOP(it.p)} x ${it.qty} = ${formatCOP(it.p*it.qty)}`).join('\n');
   const subtotal = cartTotal();
   const descuento = cartDiscountAmount();
-  let msg = `Hola Camand Mobile, quiero hacer este pedido:\n\n${lineas}`;
+  // Referencia corta para encontrar el pedido en el panel (canal "web").
+  const ref = 'W-' + Date.now().toString(36).toUpperCase().slice(-6);
+  let msg = `Hola Camand Mobile, quiero hacer este pedido (ref. ${ref}):\n\n${lineas}`;
   if(descuento > 0){
     msg += `\n\nSubtotal: ${formatCOP(subtotal)}`;
     if(cartPromoEstuches()) msg += `\nPromo 2º estuche -10%: -${formatCOP(cartPromoEstuches())} (+ 2 vidrios de regalo)`;
@@ -1255,7 +1304,7 @@ function checkoutWhatsApp(){
     msg += `\n\nIncluye instalación de hidrogel: coordinemos el día.`;
   }
   msg += `\n\n¿Puedo pagar contraentrega o con tarjeta de crédito?`;
-  window.open(waLink(msg), '_blank', 'noopener');
+  abrirWhatsApp(waLink(msg));
 }
 
 // Categorías que ya viven en su propia página directa (Apple + Android →
@@ -3597,8 +3646,34 @@ async function cargarCatalogoDesdeSheet(){
     }
   }catch(e){}
 
+  // 2) Primera visita (sin caché, p. ej. quien llega por publicidad): se pinta
+  // de una vez la copia del catálogo que el robot de GitHub guarda en
+  // data/catalogo.json (mismo dominio, carga rápido). Así nunca se ven los
+  // precios viejos que están escritos en el código como último recurso.
+  if(!filasYaPintadas){
+    try{
+      const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 5000);
+      const r = await fetch('data/catalogo.json', { signal: ctrl.signal });
+      clearTimeout(t);
+      if(r.ok){
+        const copia = await r.json();
+        if(copia && Array.isArray(copia.filas) && copia.filas.length > 5){
+          aplicarFilasCatalogo(copia.filas, 'data/catalogo.json');
+          filasYaPintadas = JSON.stringify(copia.filas);
+          reconciliarCarrito();
+        }
+      }
+    }catch(e){ console.warn('[Camand] No se pudo leer data/catalogo.json:', e.message); }
+  } else {
+    reconciliarCarrito();
+  }
+
   try{
-    const res = await fetch(SHEET_CSV_URL, { cache: "no-store" });
+    if(!window.Papa) throw new Error("PapaParse no cargó");
+    // Si Google tarda más de 8 s, se deja lo que ya está pintado.
+    const ctrl = new AbortController(); const tSheet = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(SHEET_CSV_URL, { cache: "no-store", signal: ctrl.signal });
+    clearTimeout(tSheet);
     if(!res.ok) throw new Error("HTTP " + res.status);
     const texto = await res.text();
     const filasCrudas = window.Papa.parse(texto, { header: true, skipEmptyLines: true }).data;
@@ -3619,6 +3694,7 @@ async function cargarCatalogoDesdeSheet(){
     // Si la Hoja no cambió desde lo que ya se pintó, no se vuelve a dibujar
     // todo (evita el "parpadeo" de tarjetas y fotos).
     if(JSON.stringify(filas) !== filasYaPintadas) aplicarFilasCatalogo(filas, 'Google Sheets');
+    reconciliarCarrito();
     try{ cacheGuardar(SHEET_CACHE_KEY, { filas, ts: Date.now() }); }catch(e){}
   }catch(err){
     console.warn("[Camand] No se pudo leer Google Sheets, se muestran los datos guardados en el código (o en caché de esta pestaña):", err.message);

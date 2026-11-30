@@ -4,7 +4,7 @@
 name: Páginas de producto
 on:
   schedule:
-    - cron: '7 10 * * *'   # todos los días, 5:07 a. m. hora Colombia
+    - cron: '7 10,16,22 * * *'   # 5:07 a. m., 11:07 a. m. y 5:07 p. m. hora Colombia
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,6 +21,6 @@ jobs:
         run: |
           git config user.name "camand-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add producto sitemap.xml data/banners.json index.html
+          git add producto sitemap.xml data index.html
           git diff --cached --quiet || git commit -m "Actualizar páginas de producto desde la Hoja"
           git push

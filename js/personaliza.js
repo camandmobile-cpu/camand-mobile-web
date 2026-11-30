@@ -587,7 +587,7 @@ function pzSkinWhatsApp(){
   msg += `\n\n${tiene ? 'Ya armé mi diseño en la página y te lo envío por aquí.' : (p.dosImagenes ? 'Te envío por aquí las 2 imágenes que quiero.' : 'Te envío por aquí la foto que quiero.')}`;
   if(p.id === 'skin') msg += `\nEnvío: Bogotá ${formatCOP(PERSONALIZA_CONFIG.envioBogota)} · resto del país ${formatCOP(PERSONALIZA_CONFIG.envioNacional)}`;
   msg += `\n\n¿Me confirmas para apartarlo?`;
-  window.open(waLink(msg), '_blank', 'noopener');
+  (typeof abrirWhatsApp === 'function' ? abrirWhatsApp(waLink(msg)) : window.open(waLink(msg), '_blank', 'noopener'));
 }
 // Abre el estudio con un producto ya elegido (skin, clasica, pro, 3d).
 function pzOpenStudio(prod){
@@ -596,7 +596,7 @@ function pzOpenStudio(prod){
   setTimeout(() => { pzDrawCamera(); pzRenderPhoto(); }, 700);
 }
 function pzVidrioWhatsApp(){
-  window.open(waLink('Hola Camand Mobile, quiero un vidrio de protección (blindado $15.000 o sin borde $25.000). Mi celular es: '), '_blank', 'noopener');
+  (typeof abrirWhatsApp === 'function' ? abrirWhatsApp(waLink('Hola Camand Mobile, quiero un vidrio de protección (blindado $15.000 o sin borde $25.000). Mi celular es: ')) : window.open(waLink('Hola Camand Mobile, quiero un vidrio de protección (blindado $15.000 o sin borde $25.000). Mi celular es: '), '_blank', 'noopener'));
 }
 
 /* --- Hidrogel --- */
@@ -638,7 +638,7 @@ function pzHgWhatsApp(){
   const { zona, cal, precio } = pzHgSel();
   const disp = pzHgDevice() || '(mi dispositivo es: )';
   const msg = `Hola Camand Mobile, quiero agendar instalación de hidrogel.\n\n• Zona: ${zona.nombre}\n• Calidad: ${cal.nombre}\n• Dispositivo: ${disp}\n• Precio en la página: ${precio == null ? 'desde ' + formatCOP(zona.base) : formatCOP(precio)}`;
-  window.open(waLink(msg), '_blank', 'noopener');
+  (typeof abrirWhatsApp === 'function' ? abrirWhatsApp(waLink(msg)) : window.open(waLink(msg), '_blank', 'noopener'));
 }
 
 /* --- Fundas y accesorios Apple (desde tu catálogo) --- */

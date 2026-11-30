@@ -135,6 +135,12 @@ async function main(){
       imagenes: String(f.imagen || '').split(/[,|]/).map(x => x.trim()).filter(x => /^https?:\/\//i.test(x)) });
   }
   if(productos.length < 5) throw new Error(`Solo ${productos.length} productos; parece un error de la Hoja, no se toca nada.`);
+  // Copia del catálogo para la primera visita (ver cargarCatalogoDesdeSheet en
+  // js/tienda.js): así quien llega por publicidad ve los precios reales al
+  // instante, aunque Google Sheets tarde o falle.
+  await mkdir('data', { recursive: true });
+  await writeFile('data/catalogo.json', JSON.stringify({ generado: new Date().toISOString(), filas }) + '\n');
+  console.log(`Copia del catálogo: ${filas.length} filas en data/catalogo.json`);
   await rm('producto', { recursive: true, force: true });
   for(const p of productos){
     await mkdir(`producto/${p.slug}`, { recursive: true });
